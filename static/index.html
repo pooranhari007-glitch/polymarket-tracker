@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Polymarket Price Tracker</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@2.2.0/dist/chartjs-plugin-zoom.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: system-ui, sans-serif; background: #0f172a; color: #e2e8f0; min-height: 100vh; }
+    header { background: #1e293b; border-bottom: 1px solid #334155; padding: 1rem 1.5rem; }
+    header h1 { font-size: 1.25rem; }
+    header p { font-size: 0.8rem; color: #94a3b8; margin-top: 0.25rem; }
+    main { max-width: 1100px; margin: 0 auto; padding: 1.5rem; }
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 0.75rem; margin-bottom: 1.5rem; }
+    .stat { background: #1e293b; border: 1px solid #334155; border-radius: 8px; padding: 1rem; }
+    .stat label { font-size: 0.7rem; color: #94a3b8; text-transform: uppercase; }
+    .stat span { display: block; font-size: 1.4rem; font-weight: 700; margin-top: 0.25rem; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 8px; padding: 1.25rem; margin-bottom: 1rem; }
+    .card h2 { font-size: 1rem; margin-bottom: 0.75rem; }
+    .add-row { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+    input[type=text] { flex: 1; min-width: 200px; padding: 0.6rem 0.75rem; border-radius: 6px; border: 1px solid #475569; background: #0f172a; color: #e2e8f0; }
+    button { padding: 0.6rem 1rem; border-radius: 6px; border: none; cursor: pointer; font-size: 0.85rem; font-weight: 600; }
+    .btn-primary { background: #3b82f6; color: #fff; }
+    .btn-success { background: #22c55e; color: #fff; }
+    .btn-danger { background: #ef4444; color: #fff; }
+    .btn-ghost { background: #334155; color: #e2e8f0; }
+    .btn-sm { padding: 0.35rem 0.65rem; font-size: 0.75rem; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+    th, td { text-align: left; padding: 0.6rem 0.5rem; border-bottom: 1px solid #334155; }
+    th { color: #94a3b8; font-weight: 500; }
+    .badge { display: inline-block; padding: 0.15rem 0.5rem; border-radius: 99px; font-size: 0.7rem; font-weight: 600; }
+    .badge-on { background: #14532d; color: #86efac; }
+    .badge-off { background: #334155; color: #94a3b8; }
+    .badge-binary { background: #1e3a5f; color: #93c5fd; }
+    .badge-multi { background: #4c1d95; color: #c4b5fd; }
+    #chart-wrap { display: none; margin-top: 1rem; }
+    #chart-wrap.open { display: block; }
+    .chart-container { position: relative; height: 360px; background: #0f172a; border-radius: 8px; padding: 0.5rem; }
+    .msg { padding: 0.75rem; border-radius: 6px; margin-bottom: 1rem; font-size: 0.85rem; }
+    .msg-err { background: #450a0a; color: #fca5a5; border: 1px solid #7f1d1d; }
+    .msg-ok { background: #052e16; color: #86efac; border: 1px solid #14532d; }
+    .outcomes { font-size: 0.75rem; color: #94a3b8; }
+    @media (max-width: 600px) { table { font-size: 0.75rem; } .add-row { flex-direction: column; } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Polymarket Price Tracker</h1>
+    <p>24/7 historical price collection · Yes/No · Team A/B · Multi-outcome markets</p>
+  </header>
+  <main>
+    <div id="message"></div>
+    <div class="stats" id="stats"></div>
+
+    <div class="card">
+      <h2>Add market</h2>
+      <p style="font-size:0.8rem;color:#94a3b8;margin-bottom:0.75rem">
+        Paste Polymarket URL, event slug, or numeric Market ID
+      </p>
+      <div class="add-row">
+        <input id="market-input" type="text" placeholder="https://polymarket.com/event/... or Market ID" />
+        <button class="btn-primary" onclick="addMarket()">Add market</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Tracked markets</h2>
+      <div style="overflow-x:auto">
+        <table>
+          <thead>
+            <tr>
+              <th>Market</th>
+              <th>Type</th>
+              <th>Outcomes</th>
+              <th>Status</th>
+              <th>Last update</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="market-table"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card" id="chart-wrap">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem">
+        <h2 id="chart-title">Price history</h2>
+        <div>
+          <button class="btn-ghost btn-sm" onclick="resetZoom()">Reset zoom</button>
+          <a id="export-link" class="btn-ghost btn-sm" style="text-decoration:none;display:inline-block;margin-left:0.25rem" href="#">Export CSV</a>
+        </div>
+      </div>
+      <p style="font-size:0.75rem;color:#64748b;margin:0.5rem 0">Scroll to zoom · Drag to pan · Hover for prices</p>
+      <div class="chart-container">
+        <canvas id="price-chart"></canvas>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    let chart = null;
+    const COLORS = ["#3b82f6","#f59e0b","#22c55e","#ef4444","#a855f7","#06b6d4"];
+
+    function showMsg(text, ok) {
+      const el = document.getElementById("message");
+      el.className = "msg " + (ok ? "msg-ok" : "msg-err");
+      el.textContent = text;
+      setTimeout(() => { el.textContent = ""; el.className = ""; }, 5000);
+    }
+
+    function fmtBytes(b) {
+      if (b < 1024) return b + " B";
+      if (b < 1048576) return (b/1024).toFixed(1) + " KB";
+      return (b/1048576).toFixed(2) + " MB";
+    }
+
+    function fmtTime(iso) {
+      if (!iso) return "—";
+      return new Date(iso).toLocaleString();
+    }
+
+    async function loadDashboard() {
+      const res = await fetch("/api/dashboard");
+      const data = await res.json();
+      document.getElementById("stats").innerHTML = `
+        <div class="stat"><label>Tracked</label><span>${data.tracking_markets} / ${data.total_markets}</span></div>
+        <div class="stat"><label>DB size</label><span>${fmtBytes(data.database_size_bytes)}</span></div>
+        <div class="stat"><label>Last update</label><span style="font-size:0.85rem">${fmtTime(data.last_successful_update)}</span></div>
+        <div class="stat"><label>Poll interval</label><span>${data.poll_interval_seconds}s</span></div>
+      `;
+      renderMarkets(data.markets);
+    }
+
+    function renderMarkets(markets) {
+      const tbody = document.getElementById("market-table");
+      if (!markets.length) {
+        tbody.innerHTML = '<tr><td colspan="6" style="color:#64748b">No markets yet — add one above</td></tr>';
+        return;
+      }
+      tbody.innerHTML = markets.map(m => `
+        <tr>
+          <td>
+            <strong>${esc(m.title).slice(0,60)}</strong>
+            ${m.title.length > 60 ? "…" : ""}
+            <div class="outcomes">ID: ${m.polymarket_id}</div>
+          </td>
+          <td><span class="badge ${m.market_type === 'binary' ? 'badge-binary' : 'badge-multi'}">${m.market_type}</span></td>
+          <td class="outcomes">${m.outcomes.join(" · ")}</td>
+          <td><span class="badge ${m.tracking ? 'badge-on' : 'badge-off'}">${m.tracking ? 'Tracking' : 'Stopped'}</span>
+            ${m.last_error ? `<div style="color:#f87171;font-size:0.7rem">${esc(m.last_error).slice(0,40)}</div>` : ''}
+          </td>
+          <td style="font-size:0.75rem">${fmtTime(m.last_update)}</td>
+          <td style="white-space:nowrap">
+            <button class="btn-sm ${m.tracking ? 'btn-danger' : 'btn-success'}" onclick="toggleTrack(${m.id}, ${!m.tracking})">${m.tracking ? 'Stop' : 'Start'}</button>
+            <button class="btn-ghost btn-sm" onclick="showHistory(${m.id}, '${esc(m.title)}')">Chart</button>
+            <button class="btn-ghost btn-sm" onclick="removeMarket(${m.id})">✕</button>
+          </td>
+        </tr>
+      `).join("");
+    }
+
+    function esc(s) { return String(s).replace(/'/g, "\\'").replace(/</g,"&lt;"); }
+
+    async function addMarket() {
+      const input = document.getElementById("market-input").value.trim();
+      if (!input) return showMsg("Enter a URL or Market ID", false);
+      const res = await fetch("/api/markets", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ input }),
+      });
+      const data = await res.json();
+      if (!res.ok) return showMsg(data.detail || "Failed to add", false);
+      document.getElementById("market-input").value = "";
+      showMsg("Market added: " + data.title.slice(0,50), true);
+      loadDashboard();
+    }
+
+    async function toggleTrack(id, tracking) {
+      await fetch(`/api/markets/${id}/tracking`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tracking }),
+      });
+      loadDashboard();
+    }
+
+    async function removeMarket(id) {
+      if (!confirm("Remove market and all its history?")) return;
+      await fetch(`/api/markets/${id}`, { method: "DELETE" });
+      loadDashboard();
+    }
+
+    async function showHistory(id, title) {
+      const res = await fetch(`/api/markets/${id}/history`);
+      const data = await res.json();
+      document.getElementById("chart-wrap").classList.add("open");
+      document.getElementById("chart-title").textContent = title.slice(0, 80);
+      document.getElementById("export-link").href = `/api/markets/${id}/export`;
+
+      const outcomes = data.market.outcomes;
+      const labels = data.records.map(r => r.recorded_at);
+      const datasets = outcomes.map((o, i) => ({
+        label: o,
+        data: data.records.map(r => r.prices[o] ?? null),
+        borderColor: COLORS[i % COLORS.length],
+        backgroundColor: COLORS[i % COLORS.length] + "33",
+        tension: 0.2,
+        pointRadius: data.records.length > 100 ? 0 : 3,
+        borderWidth: 2,
+      }));
+
+      if (chart) chart.destroy();
+      chart = new Chart(document.getElementById("price-chart"), {
+        type: "line",
+        data: { labels, datasets },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: "index", intersect: false },
+          plugins: {
+            legend: { labels: { color: "#94a3b8" } },
+            tooltip: {
+              callbacks: {
+                label: ctx => `${ctx.dataset.label}: ${Number(ctx.parsed.y).toFixed(4)}`,
+              },
+            },
+            zoom: {
+              zoom: { wheel: { enabled: true }, pinch: { enabled: true }, mode: "x" },
+              pan: { enabled: true, mode: "x" },
+            },
+          },
+          scales: {
+            x: { ticks: { color: "#64748b", maxTicksLimit: 8 }, grid: { color: "#1e293b" } },
+            y: { min: 0, max: 1, ticks: { color: "#64748b" }, grid: { color: "#1e293b" } },
+          },
+        },
+      });
+    }
+
+    function resetZoom() { if (chart) chart.resetZoom(); }
+
+    loadDashboard();
+    setInterval(loadDashboard, 5000);
+  </script>
+</body>
+</html>
